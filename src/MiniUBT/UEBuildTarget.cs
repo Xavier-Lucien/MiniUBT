@@ -18,6 +18,45 @@ sealed class UEBuildTarget
 	public UEBuildBinary Binary { get; }
 	public UEBuildTarget(UEBuildBinary binary) => Binary = binary;
 
+	/// <summary>
+	/// 从目标规则出发，递归解析出全部模块，组装成一个（Monolithic）二进制。（Step 7 引入）
+	/// </summary>
+	public static UEBuildTarget Create(TargetRules rules, RulesAssembly rulesAssembly, string exePath)
+	{
+		Dictionary<string, UEBuildModule> modules = new(StringComparer.OrdinalIgnoreCase);
+
+		UEBuildModule CreateModuleRecursive(string moduleName)
+		{
+			if (modules.TryGetValue(moduleName, out UEBuildModule? existing))
+			{
+				return existing;
+			}
+			ModuleRules mr = rulesAssembly.CreateModuleRules(moduleName, rules);
+			string absSource = rulesAssembly.ResolveSourceDirectory(mr.SourceDirectory);
+			UEBuildModule module = new(moduleName, absSource, mr.SourceFileNames);
+			modules[moduleName] = module; // 先登记，避免循环依赖无限递归
+
+			foreach (string dep in mr.PublicDependencyModuleNames)
+			{
+				module.Dependencies.Add(CreateModuleRecursive(dep));
+			}
+			return module;
+		}
+
+		if (string.IsNullOrEmpty(rules.LaunchModuleName))
+		{
+			throw new Exception($"目标 {rules.Name} 未设置 LaunchModuleName");
+		}
+		CreateModuleRecursive(rules.LaunchModuleName);
+		foreach (string extra in rules.ExtraModuleNames)
+		{
+			CreateModuleRecursive(extra);
+		}
+
+		UEBuildBinary binary = new(modules.Values.ToList(), exePath);
+		return new UEBuildTarget(binary);
+	}
+
 	public ActionGraph Build(string clPath, IReadOnlyDictionary<string, string> env, string intermediateRoot)
 	{
 		ActionGraph graph = new();

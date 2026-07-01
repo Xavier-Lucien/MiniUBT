@@ -1,28 +1,27 @@
 // ============================================================================
-//  MiniUBT - Step 6：模块模型（Target -> Binary -> Module）
+//  MiniUBT - Step 7：规则脚本 + 反射（取代硬编码模块）
 // ----------------------------------------------------------------------------
-//  前面把 8 个 .cpp 平铺处理。真实工程是按"模块"组织的，这一步引入三层模型：
+//  Step 6 把两个模块硬编码在 Program.cs。这一步改成"声明式规则"：
 //
-//     UEBuildTarget（要构建什么）
-//        └─ UEBuildBinary（产出一个 exe）
-//              ├─ UEBuildModule "Launch"       —— main.cpp，依赖 CoreUObject
-//              └─ UEBuildModule "CoreUObject"  —— 其余 .cpp
+//     HelloUObjectTarget : TargetRules  —— 声明目标（入口模块 = Launch）
+//     Launch : ModuleRules              —— 声明模块（含 main.cpp，依赖 CoreUObject）
+//     CoreUObject : ModuleRules         —— 声明模块（其余 .cpp）
 //
-//  这里先把两个模块"硬编码"出来（Step 7 会改成从规则脚本读）。
-//  Program.cs 从此只负责"描述模块 + 组装 Target"，动作生成搬进了 UEBuildTarget。
+//  Program.cs 不再认识"哪些模块"，而是：
+//     反射发现规则类 -> 实例化 TargetRules -> UEBuildTarget.Create 递归解析模块图。
+//  （此刻规则类还编在主程序集里；Step 8 会把它们挪成外部 .cs 文件动态编译。）
 // ============================================================================
 
+using System.Reflection;
 using MiniUBT;
 using Action = MiniUBT.Action;
 
-// ---- 定位目录 ----
+// ---- 定位目录 + 编译器 ----
 string repoRoot = FindRepoRoot();
-string sourceDir = Path.Combine(repoRoot, "Sample", "MiniUObject");
 string binariesDir = Path.Combine(repoRoot, "Binaries");
 string intermediateDir = Path.Combine(repoRoot, "Intermediate");
 string exePath = Path.Combine(binariesDir, "HelloUObject.exe");
 
-// ---- 准备编译器 ----
 (string? clPath, IReadOnlyDictionary<string, string>? env) = MsvcEnvironment.Locate();
 if (clPath == null)
 {
@@ -30,19 +29,11 @@ if (clPath == null)
 	return 1;
 }
 
-// ---- 硬编码两个模块（Step 7 会改成读规则脚本）----
-UEBuildModule coreUObject = new("CoreUObject", sourceDir, new List<string>
-{
-	"UObject.cpp", "UClass.cpp", "UObjectArray.cpp", "FProperty.cpp",
-	"UFunction.cpp", "GarbageCollection.cpp", "Serialization.cpp",
-});
-UEBuildModule launch = new("Launch", sourceDir, new List<string> { "main.cpp" });
-launch.Dependencies.Add(coreUObject); // Launch 依赖 CoreUObject
-
-// ---- 组装 Target -> Binary（Monolithic：两个模块进一个 exe）----
-UEBuildBinary binary = new(new List<UEBuildModule> { launch, coreUObject }, exePath);
-UEBuildTarget target = new(binary);
-Console.WriteLine($"[MiniUBT] 目标含 {binary.Modules.Count} 个模块：{string.Join(", ", binary.Modules.Select(m => m.Name))}");
+// ---- 反射读规则 -> 组装目标 ----
+RulesAssembly rulesAssembly = new(Assembly.GetExecutingAssembly(), repoRoot);
+TargetRules targetRules = rulesAssembly.CreateTargetRules("HelloUObject");
+UEBuildTarget target = UEBuildTarget.Create(targetRules, rulesAssembly, exePath);
+Console.WriteLine($"[MiniUBT] 目标 {targetRules.Name} 含 {target.Binary.Modules.Count} 个模块：{string.Join(", ", target.Binary.Modules.Select(m => m.Name))}");
 
 // ---- 生成动作图 -> 增量 -> 并行执行 ----
 ActionGraph graph = target.Build(clPath, env!, intermediateDir);
