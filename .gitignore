@@ -1,0 +1,14 @@
+# .NET
+bin/
+obj/
+
+# MiniUBT 构建产物（编出来的 .obj / .exe / 中间件）
+Intermediate/
+Binaries/
+
+# IDE
+.vs/
+*.user
+
+# 运行日志
+*.log
