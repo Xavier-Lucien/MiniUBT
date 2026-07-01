@@ -80,7 +80,7 @@ if (outdated.Count == 0)
 	return 0;
 }
 
-bool ok = ActionExecutor.Execute(outdated);
+bool ok = await ParallelExecutor.ExecuteAsync(outdated);
 
 if (ok)
 {
