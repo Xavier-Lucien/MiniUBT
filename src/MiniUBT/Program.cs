@@ -70,10 +70,17 @@ link.PrerequisiteItems.AddRange(objectFiles);
 link.ProducedItems.Add(FileItem.Get(exePath));
 graph.Add(link);
 
-// ---- 拓扑排序，保证"先编译后链接"，再交给执行器 ----
-List<Action> ordered = graph.TopologicalSort();
-Console.WriteLine($"[MiniUBT] 动作图：{graph.Actions.Count} 个动作，已拓扑排序");
-bool ok = ActionExecutor.Execute(ordered);
+// ---- 增量判断：只执行"过期"的动作（Step 4）----
+List<Action> outdated = graph.GatherOutdatedActions();
+Console.WriteLine($"[MiniUBT] 动作图：{graph.Actions.Count} 个动作，其中 {outdated.Count} 个需要执行");
+
+if (outdated.Count == 0)
+{
+	Console.WriteLine("[MiniUBT] 目标已是最新，无需构建。");
+	return 0;
+}
+
+bool ok = ActionExecutor.Execute(outdated);
 
 if (ok)
 {
