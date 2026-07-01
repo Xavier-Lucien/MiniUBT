@@ -21,8 +21,9 @@ sealed class BuildMode : ToolMode
 		string targetName = arguments.GetString("Target", "HelloUObject");
 		string exePath = Path.Combine(BuildPaths.BinariesDir, targetName + ".exe");
 
-		(string? clPath, IReadOnlyDictionary<string, string>? env) = MsvcEnvironment.Locate();
-		if (clPath == null)
+		// Step 10：工具链负责平台相关的命令生成
+		IToolChain toolChain = new MsvcToolChain();
+		if (!toolChain.IsAvailable)
 		{
 			Console.WriteLine("[MiniUBT] 找不到 MSVC，无法编译。");
 			return 1;
@@ -32,10 +33,10 @@ sealed class BuildMode : ToolMode
 		RulesAssembly rulesAssembly = RulesCompiler.CreateRulesAssembly(BuildPaths.SampleDir);
 		TargetRules targetRules = rulesAssembly.CreateTargetRules(targetName);
 		UEBuildTarget target = UEBuildTarget.Create(targetRules, rulesAssembly, exePath);
-		Console.WriteLine($"[MiniUBT] 目标 {targetRules.Name} 含 {target.Binary.Modules.Count} 个模块：{string.Join(", ", target.Binary.Modules.Select(m => m.Name))}");
+		Console.WriteLine($"[MiniUBT] 目标 {targetRules.Name} 含 {target.Binary.Modules.Count} 个模块：{string.Join(", ", target.Binary.Modules.Select(m => m.Name))}（工具链 {toolChain.Name}）");
 
 		// 生成动作图 -> 增量 -> 并行执行
-		ActionGraph graph = target.Build(clPath, env!, Path.Combine(BuildPaths.IntermediateDir, targetName));
+		ActionGraph graph = target.Build(toolChain, Path.Combine(BuildPaths.IntermediateDir, targetName));
 		List<Action> outdated = graph.GatherOutdatedActions();
 		Console.WriteLine($"[MiniUBT] 动作图：{graph.Actions.Count} 个动作，其中 {outdated.Count} 个需要执行");
 

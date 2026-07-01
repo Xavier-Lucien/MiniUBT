@@ -57,7 +57,9 @@ sealed class UEBuildTarget
 		return new UEBuildTarget(binary);
 	}
 
-	public ActionGraph Build(string clPath, IReadOnlyDictionary<string, string> env, string intermediateRoot)
+	// Step 10：不再自己拼 cl 命令，改为委托 IToolChain 生成动作。
+	// UEBuildTarget 从此只管"哪些模块、哪些文件、哪些头文件路径"。
+	public ActionGraph Build(IToolChain toolChain, string intermediateRoot)
 	{
 		ActionGraph graph = new();
 		List<FileItem> objectFiles = new();
@@ -66,40 +68,19 @@ sealed class UEBuildTarget
 		{
 			string moduleIntermediate = Path.Combine(intermediateRoot, module.Name);
 			Directory.CreateDirectory(moduleIntermediate);
-			string includeFlags = string.Join(" ", module.GetCompileIncludePaths().Select(p => $"/I\"{p}\""));
+			List<string> includePaths = module.GetCompileIncludePaths().ToList();
 
 			foreach (FileItem src in module.GetSourceFiles())
 			{
-				string objPath = Path.Combine(moduleIntermediate, Path.GetFileNameWithoutExtension(src.Name) + ".obj");
-				FileItem objItem = FileItem.Get(objPath);
-
-				Action compile = new(ActionType.Compile)
-				{
-					StatusDescription = $"编译 [{module.Name}] {src.Name}",
-					CommandPath = clPath,
-					CommandArguments = $"/nologo /c /EHsc /std:c++17 /utf-8 {includeFlags} /Fo\"{objPath}\" \"{src.AbsolutePath}\"",
-					WorkingDirectory = moduleIntermediate,
-					EnvironmentVariables = env,
-				};
-				compile.PrerequisiteItems.Add(src);
-				compile.ProducedItems.Add(objItem);
+				Action compile = toolChain.CreateCompileAction(src, includePaths, moduleIntermediate);
+				compile.StatusDescription = $"编译 [{module.Name}] {src.Name}"; // 带上模块名，日志更清晰
 				graph.Add(compile);
-				objectFiles.Add(objItem);
+				objectFiles.AddRange(compile.ProducedItems);
 			}
 		}
 
 		Directory.CreateDirectory(Path.GetDirectoryName(Binary.OutputFilePath)!);
-		string objList = string.Join(" ", objectFiles.Select(o => $"\"{o.AbsolutePath}\""));
-		Action link = new(ActionType.Link)
-		{
-			StatusDescription = $"链接 {Path.GetFileName(Binary.OutputFilePath)}",
-			CommandPath = clPath,
-			CommandArguments = $"/nologo /EHsc /utf-8 /Fe\"{Binary.OutputFilePath}\" {objList}",
-			WorkingDirectory = Path.GetDirectoryName(Binary.OutputFilePath)!,
-			EnvironmentVariables = env,
-		};
-		link.PrerequisiteItems.AddRange(objectFiles);
-		link.ProducedItems.Add(FileItem.Get(Binary.OutputFilePath));
+		Action link = toolChain.CreateLinkAction(objectFiles, Binary.OutputFilePath);
 		graph.Add(link);
 
 		return graph;
