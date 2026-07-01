@@ -10,4 +10,9 @@
     <RootNamespace>MiniUBT</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Step 8：用 Roslyn 在运行期把外部 *.Target.cs / *.Build.cs 编成程序集 -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0" />
+  </ItemGroup>
+
 </Project>

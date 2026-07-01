@@ -1,15 +1,11 @@
 // ============================================================================
-//  MiniUBT - RulesAssembly（Step 7 引入）
+//  MiniUBT - RulesAssembly（Step 8 改造：改为反射"动态编译出来的程序集"）
 // ----------------------------------------------------------------------------
 //  对照真实源码：Engine/Source/Programs/UnrealBuildTool/System/RulesAssembly.cs
 //
-//  "按名字反射出规则对象"：
-//     - 目标 Foo -> 类 FooTarget : TargetRules
-//     - 模块 Foo -> 类 Foo       : ModuleRules
-//
-//  Step 7 的 RulesAssembly 直接反射"主程序集"（规则类和 MiniUBT 编在一起）。
-//  Step 8 只会把这里的 Assembly 换成"运行期动态编译出来的程序集"，其余不变——
-//  这就是现在把反射独立成 RulesAssembly 的用意。
+//  和 Step 7 的接口几乎一样，只是：
+//     - 构造时传入的 Assembly 现在来自 RulesCompiler 的动态编译（而非主程序集）
+//     - 多了 moduleNameToDir：每个模块的源码目录相对它的 .Build.cs 解析
 // ============================================================================
 
 using System.Reflection;
@@ -19,24 +15,20 @@ namespace MiniUBT;
 sealed class RulesAssembly
 {
 	private readonly Assembly _assembly;
-	private readonly string _repoRoot;
+	private readonly Dictionary<string, string> _moduleNameToDir;
 
-	public RulesAssembly(Assembly assembly, string repoRoot)
+	public RulesAssembly(Assembly assembly, Dictionary<string, string> moduleNameToDir)
 	{
 		_assembly = assembly;
-		_repoRoot = repoRoot;
+		_moduleNameToDir = moduleNameToDir;
 	}
-
-	/// <summary>把 ModuleRules 里的相对源码目录解析成绝对路径。</summary>
-	public string ResolveSourceDirectory(string sourceDirectory)
-		=> Path.IsPathRooted(sourceDirectory) ? sourceDirectory : Path.GetFullPath(Path.Combine(_repoRoot, sourceDirectory));
 
 	public TargetRules CreateTargetRules(string targetName)
 	{
 		string className = targetName + "Target";
 		Type type = _assembly.GetTypes().FirstOrDefault(t =>
 					   typeof(TargetRules).IsAssignableFrom(t) && t.Name == className)
-				   ?? throw new Exception($"找不到目标规则类 '{className}'");
+				   ?? throw new Exception($"找不到目标规则类 '{className}'（应定义在 {targetName}.Target.cs）");
 		return (TargetRules)Activator.CreateInstance(type, new TargetInfo(targetName))!;
 	}
 
@@ -44,9 +36,15 @@ sealed class RulesAssembly
 	{
 		Type type = _assembly.GetTypes().FirstOrDefault(t =>
 					   typeof(ModuleRules).IsAssignableFrom(t) && t.Name == moduleName)
-				   ?? throw new Exception($"找不到模块规则类 '{moduleName}'");
+				   ?? throw new Exception($"找不到模块规则类 '{moduleName}'（应定义在 {moduleName}.Build.cs）");
 		ModuleRules rules = (ModuleRules)Activator.CreateInstance(type, target)!;
 		rules.Name = moduleName;
+
+		// 源码目录相对该模块的 .Build.cs 目录解析成绝对路径
+		string baseDir = _moduleNameToDir.TryGetValue(moduleName, out string? dir) ? dir : "";
+		rules.SourceDirectory = Path.IsPathRooted(rules.SourceDirectory)
+			? rules.SourceDirectory
+			: Path.GetFullPath(Path.Combine(baseDir, rules.SourceDirectory));
 		return rules;
 	}
 }

@@ -1,16 +1,17 @@
 // ============================================================================
-//  示例规则（Step 7：暂时编进主程序集，Step 8 会挪到外部 Launch.Build.cs）
-//  约定：模块名 Launch <-> 类 Launch
+//  Launch.Build.cs —— 外部模块规则脚本（Step 8 起由 MiniUBT 动态编译）
+//  约定：模块名 Launch <-> 文件 Launch.Build.cs <-> 类 Launch
 // ============================================================================
 
+using System.Collections.Generic;
 using MiniUBT;
 
 public class Launch : ModuleRules
 {
 	public Launch(TargetRules target) : base(target)
 	{
-		SourceDirectory = "Sample/MiniUObject";
+		SourceDirectory = "../MiniUObject";
 		SourceFileNames = new List<string> { "main.cpp" };
-		PublicDependencyModuleNames.Add("CoreUObject"); // 依赖 CoreUObject
+		PublicDependencyModuleNames.Add("CoreUObject");
 	}
 }

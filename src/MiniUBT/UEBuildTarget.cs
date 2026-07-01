@@ -32,8 +32,8 @@ sealed class UEBuildTarget
 				return existing;
 			}
 			ModuleRules mr = rulesAssembly.CreateModuleRules(moduleName, rules);
-			string absSource = rulesAssembly.ResolveSourceDirectory(mr.SourceDirectory);
-			UEBuildModule module = new(moduleName, absSource, mr.SourceFileNames);
+			// mr.SourceDirectory 已由 RulesAssembly 解析成绝对路径
+			UEBuildModule module = new(moduleName, mr.SourceDirectory, mr.SourceFileNames);
 			modules[moduleName] = module; // 先登记，避免循环依赖无限递归
 
 			foreach (string dep in mr.PublicDependencyModuleNames)
