@@ -58,19 +58,41 @@ sealed class UEBuildTarget
 	}
 
 	// Step 10：不再自己拼 cl 命令，改为委托 IToolChain 生成动作。
-	// UEBuildTarget 从此只管"哪些模块、哪些文件、哪些头文件路径"。
+	// Step 11：编译前先跑 UHT，把生成的 .gen.cpp 一并纳入编译。
 	public ActionGraph Build(IToolChain toolChain, string intermediateRoot)
 	{
 		ActionGraph graph = new();
 		List<FileItem> objectFiles = new();
 
+		// ── Step 11: UHT 阶段 ───────────────────────────────────────────
+		//   扫描各模块头文件里的 UCLASS/UPROPERTY，生成 .generated.h + .gen.cpp。
+		//   - 生成目录统一放 intermediateRoot/UHT，并加进所有编译的 include 路径，
+		//     这样 C++ 里 #include "X.generated.h" 能找到。
+		//   - processedHeaders 全局去重：本 Sample 里 CoreUObject 和 Launch 共享同一
+		//     源码目录，同一个头只处理一次。
+		//   真实 UBT 里 UHT 是被 UBT 调起的独立进程；我们内联在 UBT 进程里跑（更简单，
+		//   也贴合 UE5"UHT 已并入 UBT"的现状）。
+		string uhtDir = Path.Combine(intermediateRoot, "UHT");
+		HashSet<string> processedHeaders = new(StringComparer.OrdinalIgnoreCase);
+		Dictionary<UEBuildModule, List<FileItem>> generatedByModule = new();
+		foreach (UEBuildModule module in Binary.Modules)
+		{
+			generatedByModule[module] = UnrealHeaderTool.GenerateForModule(module, uhtDir, processedHeaders);
+		}
+
 		foreach (UEBuildModule module in Binary.Modules)
 		{
 			string moduleIntermediate = Path.Combine(intermediateRoot, module.Name);
 			Directory.CreateDirectory(moduleIntermediate);
-			List<string> includePaths = module.GetCompileIncludePaths().ToList();
 
-			foreach (FileItem src in module.GetSourceFiles())
+			List<string> includePaths = module.GetCompileIncludePaths().ToList();
+			includePaths.Add(uhtDir); // 让 #include "X.generated.h" 找得到
+
+			// 本模块的源文件 + UHT 为它生成的 .gen.cpp
+			List<FileItem> sources = module.GetSourceFiles();
+			sources.AddRange(generatedByModule[module]);
+
+			foreach (FileItem src in sources)
 			{
 				Action compile = toolChain.CreateCompileAction(src, includePaths, moduleIntermediate);
 				compile.StatusDescription = $"编译 [{module.Name}] {src.Name}"; // 带上模块名，日志更清晰

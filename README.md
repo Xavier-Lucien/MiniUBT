@@ -23,6 +23,7 @@
 | 8 | Roslyn 动态编译外部 `.Target.cs/.Build.cs` | 为什么构建脚本能是"代码" |
 | 9 | `ToolMode` 多模式 + `-Mode=` 分发 | UBT 怎么做多命令 |
 | 10 | `IToolChain` 抽象 | 怎么支持多编译器/多平台 |
+| 11 | mini-UHT（扫描 `UCLASS/UPROPERTY` -> 生成 `.generated.h`/`.gen.cpp`）| 编译前的代码生成怎么接进构建管线 |
 
 ## 最终架构（Step 10 后）与真实 UBT 的对应
 
@@ -61,5 +62,6 @@ dotnet run --project src/MiniUBT -- -Mode=Clean   # 清理
 
 - 工具链只做 Windows/MSVC 一条（`/utf-8` 必需，否则中文源码乱码）。
 - 增量只用文件时间戳；真实 UBT 还有头文件依赖扫描、命令行哈希等。
-- 只做 Monolithic（单 exe），未做 Modular（多 dll）、PCH、Unity 合并、UHT。
+- 只做 Monolithic（单 exe），未做 Modular（多 dll）、PCH、Unity 合并。
 - 未解析头文件级依赖（改 `.h` 不触发重编，刻意简化）。
+- Step 11 加了 mini-UHT：扫描 `UCLASS/UPROPERTY` 生成反射代码（`.generated.h` 里无参 `GENERATED_BODY()` 的真身 + `.gen.cpp` 里的属性注册）。相对真实 UHT 大幅简化：用约定良好的行扫描而非真正的 C++ 语法分析，不处理 UENUM/USTRUCT/继承元数据/UFunction thunk（函数体仍由用户手写的 `RegisterClassFunctions<T>` 特化提供）。

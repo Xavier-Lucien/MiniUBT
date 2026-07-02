@@ -38,6 +38,21 @@ sealed class UEBuildModule
 		return Directory.GetFiles(SourceDirectory, "*.cpp").Select(FileItem.Get).ToList();
 	}
 
+	/// <summary>
+	/// 本模块用于 UHT 扫描的头文件（Step 11 引入）。
+	/// UHT 要逐个头找 UCLASS/UPROPERTY 标记，所以要知道模块有哪些 .h。
+	/// 简化：直接 glob SourceDirectory 下所有 *.h（真实 UBT 是按模块 Public/Private
+	/// 目录 + .Build.cs 显式规则收集）。不含 UCLASS 的头 UHT 扫过就跳过、不生成。
+	/// </summary>
+	public List<FileItem> GetHeaderFiles()
+	{
+		if (!Directory.Exists(SourceDirectory))
+		{
+			return new List<FileItem>();
+		}
+		return Directory.GetFiles(SourceDirectory, "*.h").Select(FileItem.Get).ToList();
+	}
+
 	/// <summary>本模块对外公开的头文件搜索路径。</summary>
 	public IEnumerable<string> PublicIncludePaths()
 	{
