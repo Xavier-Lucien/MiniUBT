@@ -1,3 +1,4 @@
 [submodule "Sample/MiniUObject"]
 	path = Sample/MiniUObject
-	url = E:/CODE/MiniUObject
+	url = https://github.com/Xavier-Lucien/MiniUObject.git
+	branch = step11-uht
